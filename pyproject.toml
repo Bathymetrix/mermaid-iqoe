@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mermaid-iqoe"
+version = "0.1.0"
+description = "Write IQOE metadata workbooks for MERMAID recordings."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "mermaid-geocsv>=0.30,<1",
+    "obspy>=1.5.1,<2",
+    "openpyxl>=3.1,<4",
+]
+
+[project.scripts]
+mermaid-iqoe = "mermaid.iqoe.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"mermaid.iqoe" = ["*.xlsx"]

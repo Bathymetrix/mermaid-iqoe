@@ -1,0 +1,133 @@
+import csv
+from contextlib import redirect_stderr
+from datetime import datetime
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+import numpy as np
+from obspy import Stream, Trace, UTCDateTime
+from openpyxl import load_workbook
+
+from mermaid.iqoe.cli import main
+
+
+_GEOCSV_HEADER = """\
+# dataset: GeoCSV 2.0
+# schema: MERMAID GeoCSV v1.0.0-rc2
+# created: 2020-01-01T00:00:00.000000Z
+# lineterminator: \\n
+# delimiter: ,
+# field_unit: unitless,iso8601,iso8601,unitless,unitless,unitless,unitless,unitless,degrees_north,degrees_east,degrees_north,degrees_east,mbar,mbar,hertz,unitless,seconds,seconds
+# field_type: string,datetime,datetime,string,string,string,string,string,float,float,float,float,float,float,float,integer,float,float
+type,measured_time,derived_time,network,station,location,channel,data_quality,measured_latitude,measured_longitude,estimated_latitude,estimated_longitude,measured_pressure,estimated_pressure,sample_rate,sample_count,clock_offset,time_correction_applied
+"""
+_CONFIG = """\
+submitter_name = "Alex Rivera"
+metadata_visibility = "Public"
+data_contact = "alex@example.org"
+deployment_mode = "Autonomous"
+hydrophone_type = "MERMAID"
+purpose = "Passive hydroacoustic recording"
+acknowledgement = "Please acknowledge the MERMAID project."
+"""
+
+
+class WriterTest(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.geocsv = self.root / "P0006.geocsv"
+        self.config = self.root / "P0006.toml"
+        self.config.write_text(_CONFIG, encoding="utf-8")
+        self.output = self.root / "iqoe.xlsx"
+        self.sidecar = self.output.with_suffix(".quarantine.csv")
+        self.epoch = UTCDateTime("2020-01-01")
+
+    def write_fixes(self, fixes):
+        with self.geocsv.open("w", encoding="utf-8", newline="") as stream:
+            stream.write(_GEOCSV_HEADER)
+            rows = csv.writer(stream, lineterminator="\n")
+            for offset, latitude, longitude in fixes:
+                rows.writerow([
+                    "gps", str(self.epoch + offset), "", "MH", "P0006", "", "", "",
+                    latitude, longitude, "", "", "", "", "", "", "", "",
+                ])
+
+    def write_mseed(self, filename, *spans):
+        path = self.root / filename
+        traces = Stream()
+        for index, (start, end) in enumerate(spans):
+            traces.append(Trace(
+                np.zeros(2 * (end - start) + 1, dtype=np.int32),
+                header={
+                    "network": "MH", "station": "P0006", "location": f"{index:02}",
+                    "channel": "BDH", "starttime": self.epoch + start, "sampling_rate": 2,
+                },
+            ))
+        traces.write(str(path), format="MSEED")
+        return path
+
+    def run_writer(self, *inputs):
+        stderr = StringIO()
+        with redirect_stderr(stderr):
+            status = main([
+                "write", "--mseed", *map(str, inputs), "--geocsv", str(self.geocsv),
+                "--config", str(self.config), "--output", str(self.output),
+            ])
+        return status, stderr.getvalue()
+
+    def test_writes_trace_endpoints_and_keeps_template_notes(self):
+        self.write_fixes([(40, 14, -179), (0, 10, 179)])
+        path = self.write_mseed("valid.mseed", (0, 20), *((20, 40),) * 5)
+
+        self.assertEqual(self.run_writer(path), (0, ""))
+        workbook = load_workbook(self.output)
+        self.addCleanup(workbook.close)
+        sheet = workbook.active
+        self.assertIn("Alex Rivera", sheet["A1"].value)
+        self.assertEqual(sheet["A4"].value, "Public")
+        self.assertEqual(sheet["D4"].value, 10)
+        self.assertEqual(sheet["E4"].value, 179)
+        self.assertEqual(sheet["F4"].value, 12)
+        self.assertEqual(sheet["G4"].value, -180)
+        self.assertEqual(sheet["H4"].value, datetime(2020, 1, 1))
+        self.assertEqual(sheet["I4"].value, datetime(2020, 1, 1, 0, 0, 20))
+        self.assertEqual(sheet["K4"].value, 2)
+        self.assertIsNone(sheet["R4"].value)
+        self.assertEqual(sheet["G9"].value, -179)
+        self.assertTrue(sheet["A10"].value.startswith("*Note"))
+        self.assertFalse(self.sidecar.exists())
+
+    def test_quarantines_entire_file_when_one_trace_exceeds_coverage(self):
+        self.write_fixes([(0, 10, 20), (40, 14, 24)])
+        valid = self.write_mseed("valid.mseed", (10, 20))
+        excluded = self.write_mseed("mixed.mseed", (10, 20), (20, 41))
+
+        status, stderr = self.run_writer(valid, excluded)
+        self.assertEqual(status, 0)
+        self.assertEqual(stderr.count("warning:"), 1)
+        workbook = load_workbook(self.output)
+        self.addCleanup(workbook.close)
+        self.assertEqual(workbook.active["D4"].value, 11)
+        self.assertIsNone(workbook.active["D5"].value)
+        with self.sidecar.open(newline="") as stream:
+            record, = csv.DictReader(stream)
+        self.assertEqual(record["mseed_path"], str(excluded))
+        self.assertEqual(record["reason"], "end: outside measured GPS coverage")
+        self.assertEqual(self.run_writer(valid, excluded)[0], 1)
+
+    def test_reports_conflicting_anchor_when_all_inputs_are_quarantined(self):
+        self.write_fixes([(0, 10, 20), (40, 14, 24), (40, 16, 24)])
+        path = self.write_mseed("conflict.mseed", (0, 30))
+
+        status, stderr = self.run_writer(path)
+        self.assertEqual(status, 1)
+        self.assertEqual(stderr.count("warning:"), 1)
+        self.assertFalse(self.output.exists())
+        with self.sidecar.open(newline="") as stream:
+            record, = csv.DictReader(stream)
+        self.assertIn("end: conflicting measured GPS positions", record["reason"])
+        self.assertIn("2020-01-01T00:00:40", record["reason"])

@@ -18,7 +18,7 @@ a metadata-only workbook.
   that passes the GPS checks. Use `trace.stats.starttime` and
   `trace.stats.endtime` in UTC to estimate the trace's start and end positions.
 - The first milestone is to write one formatted data row using the
-  [IQOE v6 template](iqoe-hydrophone-metadata-submission_format-v6.xlsx).
+  [IQOE v6 template](../src/mermaid/iqoe/iqoe-hydrophone-metadata-submission_format-v6.xlsx).
 
 ## Proposed writer CLI and I/O
 
