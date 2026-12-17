@@ -80,6 +80,11 @@ class WriterTest(unittest.TestCase):
         return status, stderr.getvalue()
 
     def test_writes_trace_endpoints_and_keeps_template_notes(self):
+        config = _CONFIG.replace(
+            'submitter_name = "Alex Rivera"',
+            '"Name(s) (First, optional middle, last):" = "Alex Rivera <alex@example.org>"',
+        )
+        self.config.write_text(config, encoding="utf-8")
         self.write_fixes([(40, 14, -179), (0, 10, 179)])
         path = self.write_mseed("valid.mseed", (0, 20), *((20, 40),) * 5)
 
@@ -87,7 +92,10 @@ class WriterTest(unittest.TestCase):
         workbook = load_workbook(self.output)
         self.addCleanup(workbook.close)
         sheet = workbook.active
-        self.assertIn("Alex Rivera", sheet["A1"].value)
+        self.assertEqual(
+            sheet["A1"].value,
+            "Name(s) (First, optional middle, last): Alex Rivera <alex@example.org>",
+        )
         self.assertEqual(sheet["A4"].value, "Public")
         self.assertEqual(sheet["D4"].value, 10)
         self.assertEqual(sheet["E4"].value, 179)

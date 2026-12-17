@@ -14,6 +14,7 @@ from openpyxl import Workbook, load_workbook
 
 
 _TEMPLATE = "iqoe-hydrophone-metadata-submission_format-v6.xlsx"
+_SUBMITTER_KEY = "Name(s) (First, optional middle, last):"
 _SHARED_COLUMNS = {
     "metadata_visibility": "A",
     "data_contact": "B",
@@ -23,7 +24,7 @@ _SHARED_COLUMNS = {
     "acknowledgement": "Q",
     "public_data_link": "R",
 }
-_REQUIRED_CONFIG = {"submitter_name", *_SHARED_COLUMNS} - {"public_data_link"}
+_REQUIRED_CONFIG = {_SUBMITTER_KEY, *_SHARED_COLUMNS} - {"public_data_link"}
 _REPORT_COLUMNS = (
     "mseed_path", "trace_id", "start_time_utc", "end_time_utc",
     "first_gps_time_utc", "last_gps_time_utc", "reason",
@@ -42,6 +43,10 @@ def _read_config(path: Path) -> dict[str, str]:
             config = tomllib.load(stream)
         except tomllib.TOMLDecodeError as error:
             raise ValueError(f"{path}: {error}") from error
+    if "submitter_name" in config:
+        if _SUBMITTER_KEY in config:
+            raise ValueError(f'{path}: specify only one of "{_SUBMITTER_KEY}" and submitter_name')
+        config[_SUBMITTER_KEY] = config.pop("submitter_name")
     unknown = config.keys() - _REQUIRED_CONFIG - {"public_data_link"}
     if unknown:
         raise ValueError(f"{path}: unknown TOML keys: {', '.join(sorted(unknown))}")
@@ -89,7 +94,7 @@ def _prepare_workbook(config: dict[str, str], rows: list[_TraceRow]) -> Workbook
     with files(__package__).joinpath(_TEMPLATE).open("rb") as stream:
         workbook = load_workbook(stream)
     sheet = workbook.active
-    sheet["A1"] = sheet["A1"].value + config["submitter_name"]
+    sheet["A1"] = sheet["A1"].value + config[_SUBMITTER_KEY]
 
     # The template has five blank data rows before the submission notes.
     if len(rows) > 5:

@@ -20,16 +20,19 @@ mermaid-iqoe write \
 ```
 
 The writer estimates each trace's start and end coordinates from measured GPS
-fixes. It uses the trace's UTC start and end timestamps for the date columns,
-and the trace's sample rate in Hz. The workbook contains one row per eligible
-trace. Frequency range, duty cycle, water depth, and deployment depth are
-blank in the first pass.
+fixes. It uses the trace's UTC start and end timestamps for the date columns
+and reports the nominal sampling frequency in Hz from the trace metadata.
+The workbook contains one row per eligible trace.
+
+The frequency range is the approximate band over which the hydrophone
+response is flat. Frequency range, duty cycle, water depth, and deployment
+depth are blank in the first pass.
 
 The TOML file supplies shared submission metadata. Replace the example
 values with the float's metadata.
 
 ```toml
-submitter_name = "Alex Rivera"
+"Name(s) (First, optional middle, last):" = "Alex Rivera <alex@example.org>"
 metadata_visibility = "Public"
 data_contact = "Alex Rivera <alex@example.org>"
 deployment_mode = "Autonomous"
@@ -40,6 +43,9 @@ acknowledgement = "Please acknowledge the MERMAID project."
 # Optional. Omit to leave the cell blank.
 # public_data_link = "https://example.org/recordings"
 ```
+
+The name field appears once above the table. Existing configurations can
+use `submitter_name` for the same field.
 
 If any trace in a MiniSEED file exceeds measured GPS coverage or needs
 conflicting fixes, the writer quarantines the entire file and warns on
