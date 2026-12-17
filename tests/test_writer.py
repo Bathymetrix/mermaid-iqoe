@@ -85,11 +85,20 @@ class WriterTest(unittest.TestCase):
         return status, stderr.getvalue()
 
     def test_writes_trace_endpoints_and_keeps_template_notes(self):
-        config = _CONFIG.replace(
-            'submitter_name = "Alex Rivera"',
-            '"Name(s) (First, optional middle, last):" = "Alex Rivera <alex@example.org>"',
+        self.config.write_text(
+            """\
+"Name(s) (First, optional middle, last):" = "Alex Rivera <alex@example.org>"
+"Public or Private*" = "Public"
+"Data Contact" = "alex@example.org"
+"Cabled or Autonomous" = "Autonomous"
+"Freq. Range (Hz)" = "0.1-10"
+"Duty Cycle (min/hr)" = "60"
+"Hydrophone Type" = "MERMAID"
+"Purpose" = "Passive hydroacoustic recording"
+"Acknowledgement/Paper Citation" = "Please acknowledge the MERMAID project."
+""",
+            encoding="utf-8",
         )
-        self.config.write_text(config, encoding="utf-8")
         self.write_metadata([(40, 14, -179), (0, 10, 179)])
         path = self.write_mseed("valid.mseed", (0, 20), *((20, 40),) * 5)
 
@@ -106,9 +115,14 @@ class WriterTest(unittest.TestCase):
         self.assertEqual(sheet["E4"].value, 179)
         self.assertEqual(sheet["F4"].value, 12)
         self.assertEqual(sheet["G4"].value, -180)
+        for column in "DEFG":
+            self.assertEqual(sheet[f"{column}4"].number_format, "0.000000")
         self.assertEqual(sheet["H4"].value, datetime(2020, 1, 1))
         self.assertEqual(sheet["I4"].value, datetime(2020, 1, 1, 0, 0, 20))
+        self.assertEqual(sheet["J4"].value, "0.1-10")
         self.assertEqual(sheet["K4"].value, 2)
+        self.assertEqual(sheet["K4"].number_format, "0.000000")
+        self.assertEqual(sheet["L4"].value, 60)
         self.assertIsNone(sheet["O4"].value)
         self.assertIsNone(sheet["R4"].value)
         self.assertEqual(sheet["G9"].value, -179)
@@ -119,7 +133,7 @@ class WriterTest(unittest.TestCase):
         self.write_metadata(
             [(0, 10, 20), (90, 14, 24)],
             [(70, 180_000), (30, 130_000), (25, 160_000), (4, 100_000),
-             (19, 150_000), (40, 170_000), (20, 155_000)],
+             (19, 150_120), (40, 170_000), (20, 155_000)],
         )
         path = self.write_mseed("depth.mseed", (20, 25), (20, 24), (45, 55), (75, 80))
 
@@ -128,7 +142,7 @@ class WriterTest(unittest.TestCase):
         self.addCleanup(workbook.close)
         sheet = workbook.active
         self.assertIsNone(sheet["N4"].value)
-        self.assertEqual(sheet["O4"].value, 1525)
+        self.assertEqual(sheet["O4"].value, 1526)
         self.assertEqual(sheet["O5"].value, 1550)
         self.assertEqual(sheet["O6"].value, 1750)
         self.assertEqual(sheet["O7"].value, 1800)

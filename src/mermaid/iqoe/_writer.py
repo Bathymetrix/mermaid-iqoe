@@ -17,15 +17,21 @@ from openpyxl import Workbook, load_workbook
 _TEMPLATE = "iqoe-hydrophone-metadata-submission_format-v6.xlsx"
 _SUBMITTER_KEY = "Name(s) (First, optional middle, last):"
 _SHARED_COLUMNS = {
-    "metadata_visibility": "A",
-    "data_contact": "B",
-    "deployment_mode": "C",
-    "hydrophone_type": "M",
-    "purpose": "P",
-    "acknowledgement": "Q",
-    "public_data_link": "R",
+    "metadata_visibility": ("A", "Public or Private*"),
+    "data_contact": ("B", "Data Contact"),
+    "deployment_mode": ("C", "Cabled or Autonomous"),
+    "frequency_range": ("J", "Freq. Range (Hz)"),
+    "duty_cycle_min_per_hour": ("L", "Duty Cycle (min/hr)"),
+    "hydrophone_type": ("M", "Hydrophone Type"),
+    "purpose": ("P", "Purpose"),
+    "acknowledgement": ("Q", "Acknowledgement/Paper Citation"),
+    "public_data_link": ("R", "***Public data link or DOI (optional)"),
 }
-_REQUIRED_CONFIG = {_SUBMITTER_KEY, *_SHARED_COLUMNS} - {"public_data_link"}
+_CONFIG_ALIASES = {label: key for key, (_, label) in _SHARED_COLUMNS.items()}
+_CONFIG_ALIASES["submitter_name"] = _SUBMITTER_KEY
+_REQUIRED_CONFIG = {_SUBMITTER_KEY, *_SHARED_COLUMNS} - {
+    "frequency_range", "duty_cycle_min_per_hour", "public_data_link",
+}
 _REPORT_COLUMNS = (
     "mseed_path", "trace_id", "start_time_utc", "end_time_utc",
     "first_gps_time_utc", "last_gps_time_utc", "reason",
@@ -39,23 +45,33 @@ class _TraceRow(NamedTuple):
     deployment_depth: float | None
 
 
-def _read_config(path: Path) -> dict[str, str]:
+def _read_config(path: Path) -> dict[str, str | float]:
     with path.open("rb") as stream:
         try:
-            config = tomllib.load(stream)
+            entries = tomllib.load(stream)
         except tomllib.TOMLDecodeError as error:
             raise ValueError(f"{path}: {error}") from error
-    if "submitter_name" in config:
-        if _SUBMITTER_KEY in config:
-            raise ValueError(f'{path}: specify only one of "{_SUBMITTER_KEY}" and submitter_name')
-        config[_SUBMITTER_KEY] = config.pop("submitter_name")
-    unknown = config.keys() - _REQUIRED_CONFIG - {"public_data_link"}
+    unknown = entries.keys() - _CONFIG_ALIASES.keys() - _SHARED_COLUMNS.keys() - {_SUBMITTER_KEY}
     if unknown:
         raise ValueError(f"{path}: unknown TOML keys: {', '.join(sorted(unknown))}")
-    for key, value in config.items():
-        if not isinstance(value, str):
-            raise ValueError(f"{path}: {key} must be a string")
-    missing = sorted(key for key in _REQUIRED_CONFIG if not config.get(key, "").strip())
+    config: dict[str, str | float] = {}
+    for input_key, value in entries.items():
+        key = _CONFIG_ALIASES.get(input_key, input_key)
+        if key in config:
+            raise ValueError(f"{path}: more than one TOML key supplies {key}")
+        if key == "duty_cycle_min_per_hour" and value != "":
+            try:
+                if isinstance(value, bool):
+                    raise ValueError
+                value = float(value)
+            except (ValueError, TypeError, OverflowError) as error:
+                raise ValueError(f"{path}: {input_key} must be a number from 0 to 60") from error
+            if not 0 <= value <= 60:
+                raise ValueError(f"{path}: {input_key} must be a number from 0 to 60")
+        elif not isinstance(value, str):
+            raise ValueError(f"{path}: {input_key} must be a string")
+        config[key] = value
+    missing = sorted(key for key in _REQUIRED_CONFIG if not str(config.get(key, "")).strip())
     if missing:
         raise ValueError(f"{path}: missing shared metadata: {', '.join(missing)}")
     return config
@@ -106,33 +122,38 @@ def _deployment_depth(
     return median(readings) / 100
 
 
-def _prepare_workbook(config: dict[str, str], rows: list[_TraceRow]) -> Workbook:
+def _prepare_workbook(config: dict[str, str | float], rows: list[_TraceRow]) -> Workbook:
     with files(__package__).joinpath(_TEMPLATE).open("rb") as stream:
         workbook = load_workbook(stream)
     sheet = workbook.active
-    sheet["A1"] = sheet["A1"].value + config[_SUBMITTER_KEY]
+    sheet["A1"] = f"{sheet['A1'].value}{config[_SUBMITTER_KEY]}"
 
     # The template has five blank data rows before the submission notes.
     if len(rows) > 5:
         sheet.insert_rows(9, amount=len(rows) - 5)
     for row, (trace, start, end, deployment_depth) in enumerate(rows, start=4):
-        for key, column in _SHARED_COLUMNS.items():
-            if value := config.get(key):
+        for key, (column, _) in _SHARED_COLUMNS.items():
+            value = config.get(key)
+            if value not in (None, ""):
                 cell = sheet[f"{column}{row}"]
                 cell.value = value
-                cell.data_type = "s"
+                if isinstance(value, str):
+                    cell.data_type = "s"
         for column, coordinate in zip("DEFG", (*start, *end)):
             cell = sheet[f"{column}{row}"]
             cell.value = coordinate
-            cell.number_format = "0.000"
+            cell.number_format = "0.000000"
         for column, timestamp in (("H", trace.stats.starttime), ("I", trace.stats.endtime)):
             cell = sheet[f"{column}{row}"]
             cell.value = timestamp.datetime
             cell.number_format = "d-mmm-yy"
-        sheet[f"K{row}"] = trace.stats.sampling_rate
+        sampling_rate = sheet[f"K{row}"]
+        sampling_rate.value = trace.stats.sampling_rate
+        sampling_rate.number_format = "0.000000"
         # The available MERMAID data provide no independent seafloor depth.
         sheet[f"N{row}"] = None
-        sheet[f"O{row}"] = deployment_depth
+        if deployment_depth is not None:
+            sheet[f"O{row}"] = round(deployment_depth)
     return workbook
 
 

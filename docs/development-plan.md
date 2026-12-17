@@ -38,7 +38,9 @@ mermaid-iqoe write \
 - Write one row per eligible trace in input-file order and in the order
   ObsPy returns traces within each file. Populate the coordinate columns
   from the endpoint estimates, sampling rate in Hz from
-  `trace.stats.sampling_rate`, and shared fields from TOML.
+  `trace.stats.sampling_rate`, and shared fields from TOML. Display
+  coordinates and sampling rate to six decimal places. The decimal places
+  describe the display format only.
 - When files are quarantined, write a CSV beside the workbook by replacing
   `.xlsx` with `.quarantine.csv`. Include one row per offending trace with
   the MiniSEED path, trace ID, start and end times, measured GPS coverage
@@ -55,6 +57,7 @@ Each field that the writer fills from configuration has the same value in
 every data row of that invocation. Examples include the data contact,
 hydrophone type, and acknowledgement or paper citation. Read these values
 once per run. Leave optional cells blank when their values are omitted.
+Frequency range and duty cycle are optional shared fields in TOML.
 
 Use a flat TOML file with one key per shared field. TOML supports comments
 and readable text values for hand-edited metadata. Python 3.11 and later
@@ -115,8 +118,8 @@ before the start and the first measured reading strictly after the end.
 Include each outside reading when available. A reading at either endpoint
 is included once as an in-trace reading. If there are no in-trace readings
 and both outside readings exist, the median is their arithmetic mean.
-Convert the median pressure to depth in metres. Leave the cell blank when
-no pressure readings are available.
+Convert the median pressure to depth and round the output to the nearest
+whole metre. Leave the cell blank when no pressure readings are available.
 
 A check of the local P0023 buffer against the 2026-11-20 GeoCSV snapshot
 found both readings for all 96 traces with at least 24 hours of samples
@@ -130,4 +133,3 @@ from the median pressure-derived depth within the trace by up to about
 
 - Decide whether to limit the time between a trace endpoint and its
   outside pressure reading.
-- Decide the sources for frequency range and duty cycle.

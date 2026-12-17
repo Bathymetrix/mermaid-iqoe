@@ -1,13 +1,10 @@
 # P0023 field worksheet using the IQOE v6 column labels.
-# Remove fields filled by the writer and fill in the remaining values.
-# The current writer expects the configuration keys shown in README.md.
 
 "Name(s) (First, optional middle, last):" = "Joel D. Simon <jdsimon@bathymetrix.com>"
 "Public or Private*" = "Public"
 "Data Contact" = "mermaid@princeton.edu"
 "Cabled or Autonomous" = "Autonomous"
 "Freq. Range (Hz)" = "0.1-10"
-"Sampling Rate (Hz)" = "40"
 "Duty Cycle (min/hr)" = "60"
 "Hydrophone Type" = "High Tech HTI-96-Min Hex"
 "Purpose" = "Mobile Earthquake Recording in Marine Areas by Independent Divers (MERMAID)"

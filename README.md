@@ -21,41 +21,45 @@ mermaid-iqoe write \
 
 The writer estimates each trace's start and end coordinates from measured GPS
 fixes. It uses the trace's UTC start and end timestamps for the date columns
-and reports the nominal sampling frequency in Hz from the trace metadata.
-The workbook contains one row per eligible trace.
+and takes the sampling rate in Hz from the MiniSEED trace header. The
+coordinates and sampling rate are displayed to six decimal places. The
+decimal places describe the display format only. The workbook contains
+one row per eligible trace.
 
 Deployment depth in metres is estimated from the median of all measured
 GeoCSV pressures within the trace interval, including both endpoints,
 plus the nearest reading outside each endpoint when available. The
-writer uses approximately 1 metre per dbar and leaves the cell blank
-when the GeoCSV supplies no pressure readings.
+writer uses approximately 1 metre per dbar, rounds the result to the nearest
+whole metre, and leaves the cell blank when the GeoCSV supplies no pressure
+readings.
 
 The writer always leaves **Water Depth** (column N) blank. MERMAID
 currently has no independent measurement of seafloor depth. Submitters
 can fill this column in the workbook when they have a known value.
 
 The frequency range is the approximate band over which the hydrophone
-response is flat. Frequency range and duty cycle are blank in the first
-pass.
+response is flat. Frequency range and duty cycle can be supplied in TOML.
 
 The TOML file supplies shared submission metadata. Replace the example
 values with the float's metadata.
 
 ```toml
 "Name(s) (First, optional middle, last):" = "Alex Rivera <alex@example.org>"
-metadata_visibility = "Public"
-data_contact = "Alex Rivera <alex@example.org>"
-deployment_mode = "Autonomous"
-hydrophone_type = "MERMAID"
-purpose = "Passive hydroacoustic recording"
-acknowledgement = "Please acknowledge the MERMAID project."
+"Public or Private*" = "Public"
+"Data Contact" = "Alex Rivera <alex@example.org>"
+"Cabled or Autonomous" = "Autonomous"
+"Hydrophone Type" = "MERMAID"
+"Purpose" = "Passive hydroacoustic recording"
+"Acknowledgement/Paper Citation" = "Please acknowledge the MERMAID project."
 
 # Optional. Omit to leave the cell blank.
-# public_data_link = "https://example.org/recordings"
+# "Freq. Range (Hz)" = "0.1-10"
+# "Duty Cycle (min/hr)" = 60
+# "***Public data link or DOI (optional)" = "https://example.org/recordings"
 ```
 
-The name field appears once above the table. Existing configurations can
-use `submitter_name` for the same field.
+The name field appears once above the table. Existing configs using keys
+such as `submitter_name` and `data_contact` are also supported.
 
 If any trace in a MiniSEED file exceeds measured GPS coverage or needs
 conflicting fixes, the writer quarantines the entire file and warns on
