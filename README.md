@@ -30,9 +30,13 @@ plus the nearest reading outside each endpoint when available. The
 writer uses approximately 1 metre per dbar and leaves the cell blank
 when the GeoCSV supplies no pressure readings.
 
+The writer always leaves **Water Depth** (column N) blank. MERMAID
+currently has no independent measurement of seafloor depth. Submitters
+can fill this column in the workbook when they have a known value.
+
 The frequency range is the approximate band over which the hydrophone
-response is flat. Frequency range, duty cycle, and water depth are blank
-in the first pass.
+response is flat. Frequency range and duty cycle are blank in the first
+pass.
 
 The TOML file supplies shared submission metadata. Replace the example
 values with the float's metadata.

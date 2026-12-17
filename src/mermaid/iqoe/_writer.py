@@ -130,6 +130,8 @@ def _prepare_workbook(config: dict[str, str], rows: list[_TraceRow]) -> Workbook
             cell.value = timestamp.datetime
             cell.number_format = "d-mmm-yy"
         sheet[f"K{row}"] = trace.stats.sampling_rate
+        # The available MERMAID data provide no independent seafloor depth.
+        sheet[f"N{row}"] = None
         sheet[f"O{row}"] = deployment_depth
     return workbook
 

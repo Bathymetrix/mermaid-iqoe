@@ -94,14 +94,11 @@ timestamp. Include the conflicting timestamp in the sidecar note. Exclude
 all traces from the quarantined file, warn once, and continue processing
 the other MiniSEED files.
 
-## Planned depth sources
+## Depth fields
 
-- **Water Depth (N)** comes from the
-  [GEBCO bathymetry grid](https://www.gebco.net/data-products/gridded-bathymetry-data).
-  GEBCO provides NetCDF grids that Python can open with
-  [`xarray.open_dataset`](https://docs.xarray.dev/en/stable/generated/xarray.open_dataset.html)
-  and a NetCDF backend. The grid release, lookup location, and sampling
-  method are open.
+The writer leaves **Water Depth (N)** blank because MERMAID currently has
+no independent measurement of seafloor depth. Submitters can enter a
+known value directly in the workbook.
 
 ### Deployment depth from measured pressure
 
@@ -131,7 +128,6 @@ from the median pressure-derived depth within the trace by up to about
 
 ## Open decisions
 
-- Confirm output units for Water Depth.
 - Decide whether to limit the time between a trace endpoint and its
   outside pressure reading.
 - Decide the sources for frequency range and duty cycle.

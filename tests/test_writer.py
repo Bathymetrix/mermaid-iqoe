@@ -127,6 +127,7 @@ class WriterTest(unittest.TestCase):
         workbook = load_workbook(self.output)
         self.addCleanup(workbook.close)
         sheet = workbook.active
+        self.assertIsNone(sheet["N4"].value)
         self.assertEqual(sheet["O4"].value, 1525)
         self.assertEqual(sheet["O5"].value, 1550)
         self.assertEqual(sheet["O6"].value, 1750)
