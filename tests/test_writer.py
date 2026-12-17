@@ -46,7 +46,7 @@ class WriterTest(unittest.TestCase):
         self.sidecar = self.output.with_suffix(".quarantine.csv")
         self.epoch = UTCDateTime("2020-01-01")
 
-    def write_fixes(self, fixes):
+    def write_metadata(self, fixes, pressures=()):
         with self.geocsv.open("w", encoding="utf-8", newline="") as stream:
             stream.write(_GEOCSV_HEADER)
             rows = csv.writer(stream, lineterminator="\n")
@@ -54,6 +54,11 @@ class WriterTest(unittest.TestCase):
                 rows.writerow([
                     "gps", str(self.epoch + offset), "", "MH", "P0006", "", "", "",
                     latitude, longitude, "", "", "", "", "", "", "", "",
+                ])
+            for offset, pressure in pressures:
+                rows.writerow([
+                    "pressure", str(self.epoch + offset), "", "MH", "P0006", "", "", "",
+                    "", "", "", "", pressure, "", "", "", "", "",
                 ])
 
     def write_mseed(self, filename, *spans):
@@ -85,7 +90,7 @@ class WriterTest(unittest.TestCase):
             '"Name(s) (First, optional middle, last):" = "Alex Rivera <alex@example.org>"',
         )
         self.config.write_text(config, encoding="utf-8")
-        self.write_fixes([(40, 14, -179), (0, 10, 179)])
+        self.write_metadata([(40, 14, -179), (0, 10, 179)])
         path = self.write_mseed("valid.mseed", (0, 20), *((20, 40),) * 5)
 
         self.assertEqual(self.run_writer(path), (0, ""))
@@ -104,13 +109,31 @@ class WriterTest(unittest.TestCase):
         self.assertEqual(sheet["H4"].value, datetime(2020, 1, 1))
         self.assertEqual(sheet["I4"].value, datetime(2020, 1, 1, 0, 0, 20))
         self.assertEqual(sheet["K4"].value, 2)
+        self.assertIsNone(sheet["O4"].value)
         self.assertIsNone(sheet["R4"].value)
         self.assertEqual(sheet["G9"].value, -179)
         self.assertTrue(sheet["A10"].value.startswith("*Note"))
         self.assertFalse(self.sidecar.exists())
 
+    def test_estimates_depth_from_inclusive_interval_and_nearest_outside_readings(self):
+        self.write_metadata(
+            [(0, 10, 20), (90, 14, 24)],
+            [(70, 180_000), (30, 130_000), (25, 160_000), (4, 100_000),
+             (19, 150_000), (40, 170_000), (20, 155_000)],
+        )
+        path = self.write_mseed("depth.mseed", (20, 25), (20, 24), (45, 55), (75, 80))
+
+        self.assertEqual(self.run_writer(path), (0, ""))
+        workbook = load_workbook(self.output)
+        self.addCleanup(workbook.close)
+        sheet = workbook.active
+        self.assertEqual(sheet["O4"].value, 1525)
+        self.assertEqual(sheet["O5"].value, 1550)
+        self.assertEqual(sheet["O6"].value, 1750)
+        self.assertEqual(sheet["O7"].value, 1800)
+
     def test_quarantines_entire_file_when_one_trace_exceeds_coverage(self):
-        self.write_fixes([(0, 10, 20), (40, 14, 24)])
+        self.write_metadata([(0, 10, 20), (40, 14, 24)])
         valid = self.write_mseed("valid.mseed", (10, 20))
         excluded = self.write_mseed("mixed.mseed", (10, 20), (20, 41))
 
@@ -128,7 +151,7 @@ class WriterTest(unittest.TestCase):
         self.assertEqual(self.run_writer(valid, excluded)[0], 1)
 
     def test_reports_conflicting_anchor_when_all_inputs_are_quarantined(self):
-        self.write_fixes([(0, 10, 20), (40, 14, 24), (40, 16, 24)])
+        self.write_metadata([(0, 10, 20), (40, 14, 24), (40, 16, 24)])
         path = self.write_mseed("conflict.mseed", (0, 30))
 
         status, stderr = self.run_writer(path)

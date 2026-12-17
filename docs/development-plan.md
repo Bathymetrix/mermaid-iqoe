@@ -118,7 +118,8 @@ before the start and the first measured reading strictly after the end.
 Include each outside reading when available. A reading at either endpoint
 is included once as an in-trace reading. If there are no in-trace readings
 and both outside readings exist, the median is their arithmetic mean.
-Convert the median pressure to depth in metres.
+Convert the median pressure to depth in metres. Leave the cell blank when
+no pressure readings are available.
 
 A check of the local P0023 buffer against the 2026-11-20 GeoCSV snapshot
 found both readings for all 96 traces with at least 24 hours of samples
@@ -131,6 +132,6 @@ from the median pressure-derived depth within the trace by up to about
 ## Open decisions
 
 - Confirm output units for Water Depth.
-- Decide how to report a trace with no available pressure readings and
-  whether to limit the age of outside readings.
+- Decide whether to limit the time between a trace endpoint and its
+  outside pressure reading.
 - Decide the sources for frequency range and duty cycle.

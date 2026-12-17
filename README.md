@@ -24,9 +24,15 @@ fixes. It uses the trace's UTC start and end timestamps for the date columns
 and reports the nominal sampling frequency in Hz from the trace metadata.
 The workbook contains one row per eligible trace.
 
+Deployment depth in metres is estimated from the median of all measured
+GeoCSV pressures within the trace interval, including both endpoints,
+plus the nearest reading outside each endpoint when available. The
+writer uses approximately 1 metre per dbar and leaves the cell blank
+when the GeoCSV supplies no pressure readings.
+
 The frequency range is the approximate band over which the hydrophone
-response is flat. Frequency range, duty cycle, water depth, and deployment
-depth are blank in the first pass.
+response is flat. Frequency range, duty cycle, and water depth are blank
+in the first pass.
 
 The TOML file supplies shared submission metadata. Replace the example
 values with the float's metadata.

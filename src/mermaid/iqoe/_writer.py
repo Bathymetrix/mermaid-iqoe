@@ -1,9 +1,10 @@
 """Prepare trace metadata and write the IQOE v6 workbook and quarantine report."""
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 import csv
 from importlib.resources import files
 from pathlib import Path
+from statistics import median
 from tempfile import TemporaryDirectory
 import tomllib
 from typing import NamedTuple
@@ -35,6 +36,7 @@ class _TraceRow(NamedTuple):
     trace: Trace
     start_position: tuple[float, float]
     end_position: tuple[float, float]
+    deployment_depth: float | None
 
 
 def _read_config(path: Path) -> dict[str, str]:
@@ -90,6 +92,20 @@ def _position_at(
     return latitude, longitude
 
 
+def _deployment_depth(
+    start: int, end: int, pressure_times: list[int], pressures_mbar: list[float]
+) -> float | None:
+    """Estimate metres positive down from in-trace and bracketing pressures."""
+    # Keep both endpoints and one strictly outside observation on each side.
+    first = max(0, bisect_left(pressure_times, start) - 1)
+    stop = bisect_right(pressure_times, end) + 1
+    readings = pressures_mbar[first:stop]
+    if not readings:
+        return None
+    # 100 mbar is 1 dbar, approximately 1 m of depth.
+    return median(readings) / 100
+
+
 def _prepare_workbook(config: dict[str, str], rows: list[_TraceRow]) -> Workbook:
     with files(__package__).joinpath(_TEMPLATE).open("rb") as stream:
         workbook = load_workbook(stream)
@@ -99,7 +115,7 @@ def _prepare_workbook(config: dict[str, str], rows: list[_TraceRow]) -> Workbook
     # The template has five blank data rows before the submission notes.
     if len(rows) > 5:
         sheet.insert_rows(9, amount=len(rows) - 5)
-    for row, (trace, start, end) in enumerate(rows, start=4):
+    for row, (trace, start, end, deployment_depth) in enumerate(rows, start=4):
         for key, column in _SHARED_COLUMNS.items():
             if value := config.get(key):
                 cell = sheet[f"{column}{row}"]
@@ -114,6 +130,7 @@ def _prepare_workbook(config: dict[str, str], rows: list[_TraceRow]) -> Workbook
             cell.value = timestamp.datetime
             cell.number_format = "d-mmm-yy"
         sheet[f"K{row}"] = trace.stats.sampling_rate
+        sheet[f"O{row}"] = deployment_depth
     return workbook
 
 
@@ -139,6 +156,15 @@ def write_workbook(
     if not times:
         raise ValueError(f"{geocsv_path}: no measured GPS fixes")
     network, station = records.iloc[0][["network", "station"]]
+
+    pressure = records.loc[records["type"].eq("pressure")].sort_values(
+        "measured_time", kind="stable"
+    )
+    pressure_times = []
+    pressures_mbar = []
+    for observation in pressure.itertuples(index=False):
+        pressure_times.append(UTCDateTime(observation.measured_time.to_pydatetime()).ns)
+        pressures_mbar.append(observation.measured_pressure)
 
     rows: list[_TraceRow] = []
     exclusions: list[tuple[str, ...]] = []
@@ -172,7 +198,8 @@ def write_workbook(
                 ))
             else:
                 start_position, end_position = positions
-                file_rows.append(_TraceRow(trace, start_position, end_position))
+                depth = _deployment_depth(start, end, pressure_times, pressures_mbar)
+                file_rows.append(_TraceRow(trace, start_position, end_position, depth))
         if file_exclusions:
             quarantined_files.append(path)
             exclusions.extend(file_exclusions)
