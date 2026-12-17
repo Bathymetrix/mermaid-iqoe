@@ -27,8 +27,8 @@ def main(argv: list[str] | None = None) -> int:
 
     sidecar = args.output.with_suffix(".quarantine.csv")
     for path in quarantined_files:
-        print(f"warning: quarantined {path}. See {sidecar}", file=sys.stderr)
+        print(f"warning: quarantine entries for {path}. See {sidecar}", file=sys.stderr)
     if not row_count:
-        print("error: all MiniSEED files were quarantined", file=sys.stderr)
+        print("error: all MiniSEED traces were quarantined", file=sys.stderr)
         return 1
     return 0

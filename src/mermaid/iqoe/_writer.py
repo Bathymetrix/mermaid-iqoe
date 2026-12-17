@@ -42,7 +42,7 @@ class _TraceRow(NamedTuple):
     trace: Trace
     start_position: tuple[float, float]
     end_position: tuple[float, float]
-    deployment_depth: float | None
+    deployment_depth: float
 
 
 def _read_config(path: Path) -> dict[str, str | float]:
@@ -111,10 +111,9 @@ def _position_at(
 def _deployment_depth(
     start: int, end: int, pressure_times: list[int], pressures_mbar: list[float]
 ) -> float | None:
-    """Estimate metres positive down from in-trace and bracketing pressures."""
-    # Keep both endpoints and one strictly outside observation on each side.
-    first = max(0, bisect_left(pressure_times, start) - 1)
-    stop = bisect_right(pressure_times, end) + 1
+    """Estimate metres positive down from pressures within the trace interval."""
+    first = bisect_left(pressure_times, start)
+    stop = bisect_right(pressure_times, end)
     readings = pressures_mbar[first:stop]
     if not readings:
         return None
@@ -152,15 +151,14 @@ def _prepare_workbook(config: dict[str, str | float], rows: list[_TraceRow]) -> 
         sampling_rate.number_format = "0.000000"
         # The available MERMAID data provide no independent seafloor depth.
         sheet[f"N{row}"] = None
-        if deployment_depth is not None:
-            sheet[f"O{row}"] = round(deployment_depth)
+        sheet[f"O{row}"] = round(deployment_depth)
     return workbook
 
 
 def write_workbook(
     mseed_paths: list[Path], geocsv_path: Path, config_path: Path, output: Path
 ) -> tuple[int, list[Path]]:
-    """Write one workbook for a float and report GPS-related exclusions."""
+    """Write one workbook for a float and report GPS and pressure exclusions."""
     if output.suffix.lower() != ".xlsx":
         raise ValueError("--output must be an .xlsx path")
     sidecar = output.with_suffix(".quarantine.csv")
@@ -180,13 +178,17 @@ def write_workbook(
         raise ValueError(f"{geocsv_path}: no measured GPS fixes")
     network, station = records.iloc[0][["network", "station"]]
 
-    pressure = records.loc[records["type"].eq("pressure")].sort_values(
-        "measured_time", kind="stable"
-    )
+    pressure = records.loc[
+        records["type"].isin(["pressure", "waveform"]) & records["measured_pressure"].notna()
+    ]
+    # Waveform pressure is associated with the corrected waveform start.
+    pressure = pressure.assign(
+        pressure_time=pressure["measured_time"].fillna(pressure["derived_time"])
+    ).sort_values("pressure_time", kind="stable")
     pressure_times = []
     pressures_mbar = []
     for observation in pressure.itertuples(index=False):
-        pressure_times.append(UTCDateTime(observation.measured_time.to_pydatetime()).ns)
+        pressure_times.append(UTCDateTime(observation.pressure_time.to_pydatetime()).ns)
         pressures_mbar.append(observation.measured_pressure)
 
     rows: list[_TraceRow] = []
@@ -203,6 +205,7 @@ def write_workbook(
             raise ValueError(f"{path}: no MiniSEED traces")
         file_rows = []
         file_exclusions = []
+        file_has_gps_failure = False
         for trace in traces:
             if (trace.stats.network, trace.stats.station) != (network, station):
                 raise ValueError(f"{path}: trace {trace.id} does not match {network}.{station}")
@@ -213,20 +216,23 @@ def write_workbook(
                 try:
                     positions.append(_position_at(time, times, fixes))
                 except ValueError as error:
+                    file_has_gps_failure = True
                     reasons.append(f"{label}: {error}")
-            if reasons:
-                file_exclusions.append((
-                    str(path), trace.id, _utc_text(start), _utc_text(end),
-                    _utc_text(times[0]), _utc_text(times[-1]), "; ".join(reasons),
-                ))
-            else:
-                start_position, end_position = positions
+            if not reasons:
                 depth = _deployment_depth(start, end, pressure_times, pressures_mbar)
-                file_rows.append(_TraceRow(trace, start_position, end_position, depth))
+                if depth is not None:
+                    start_position, end_position = positions
+                    file_rows.append(_TraceRow(trace, start_position, end_position, depth))
+                    continue
+                reasons.append("no measured GeoCSV pressure within trace interval")
+            file_exclusions.append((
+                str(path), trace.id, _utc_text(start), _utc_text(end),
+                _utc_text(times[0]), _utc_text(times[-1]), "; ".join(reasons),
+            ))
         if file_exclusions:
             quarantined_files.append(path)
             exclusions.extend(file_exclusions)
-        else:
+        if not file_has_gps_failure:
             rows.extend(file_rows)
 
     with TemporaryDirectory(dir=output.parent) as temporary_directory:

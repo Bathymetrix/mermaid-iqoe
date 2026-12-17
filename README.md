@@ -19,19 +19,20 @@ mermaid-iqoe write \
   --output P0045-iqoe.xlsx
 ```
 
-The writer estimates each trace's start and end coordinates from measured GPS
-fixes. It uses the trace's UTC start and end timestamps for the date columns
-and takes the sampling rate in Hz from the MiniSEED trace header. The
-coordinates and sampling rate are displayed to six decimal places. The
-decimal places describe the display format only. The workbook contains
-one row per eligible trace.
+The writer uses one row per eligible trace. **Start Date** and **End of
+Deployment** are the trace's first and last sample times in UTC. Each
+endpoint uses the measured GeoCSV GPS fix at that time when available,
+or linear interpolation between the two bracketing fixes. The sampling
+rate in Hz comes from the MiniSEED trace header. Coordinates and sampling
+rate are displayed to six decimal places as a display convention.
 
-Deployment depth in metres is estimated from the median of all measured
-GeoCSV pressures within the trace interval, including both endpoints,
-plus the nearest reading outside each endpoint when available. The
-writer uses approximately 1 metre per dbar, rounds the result to the nearest
-whole metre, and leaves the cell blank when the GeoCSV supplies no pressure
-readings.
+Deployment depth in metres is estimated from the median of measured GeoCSV
+pressure readings within the trace interval, including both endpoints.
+Standalone pressure rows use their measurement time. Waveform rows with
+a measured pressure use the associated corrected waveform start time.
+The writer uses approximately 1 metre per dbar and rounds the result to
+the nearest whole metre. A trace with no in-interval pressure reading is
+quarantined.
 
 The writer always leaves **Water Depth** (column N) blank. MERMAID
 currently has no independent measurement of seafloor depth. Submitters
@@ -62,8 +63,14 @@ The name field appears once above the table. Existing configs using keys
 such as `submitter_name` and `data_contact` are also supported.
 
 If any trace in a MiniSEED file exceeds measured GPS coverage or needs
-conflicting fixes, the writer quarantines the entire file and warns on
-standard error. The sidecar `P0045-iqoe.quarantine.csv` records the reason
-and timing for each offending trace. A run that quarantines every file
-writes the sidecar and exits with an error. The writer protects existing
-workbooks and sidecars from overwrite.
+conflicting fixes, the writer quarantines the entire file. A missing
+in-trace pressure reading quarantines the affected trace. The sidecar
+`P0045-iqoe.quarantine.csv` records the reason and timing for each
+offending trace, and the writer emits a warning per affected file. If
+every trace is quarantined, the writer produces the sidecar and exits
+with an error. The writer protects existing workbooks and sidecars from
+overwrite.
+
+Select submission inputs before invoking the writer. The P0023 submission
+uses contiguous traces with at least 24 hours of samples and an end time
+before 2023-08-01 UTC. The local selection contains 96 traces.
