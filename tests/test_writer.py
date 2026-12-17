@@ -135,30 +135,26 @@ class WriterTest(unittest.TestCase):
         self.assertTrue(sheet["A10"].value.startswith("*Note"))
         self.assertFalse(self.sidecar.exists())
 
-    def test_estimates_depth_only_from_the_inclusive_trace_interval(self):
+    def test_estimates_depth_from_mean_of_internal_and_nearest_outside_pressures(self):
         self.write_metadata(
             [(0, 10, 20), (90, 14, 24)],
             [(70, 180_000), (30, 130_000), (25, 160_120), (4, 100_000),
              (19, 150_120), (40, 170_000), (20, 155_000)],
             waveform_pressures=[(22, 155_060), (45, 149_000), (77, None)],
         )
-        path = self.write_mseed("depth.mseed", (20, 25), (20, 24), (45, 55), (75, 80))
+        path = self.write_mseed("depth.mseed", (20, 25), (20, 24), (45, 55), (75, 80), (31, 39))
 
-        status, stderr = self.run_writer(path)
-        self.assertEqual(status, 0)
-        self.assertEqual(stderr.count("warning:"), 1)
+        self.assertEqual(self.run_writer(path), (0, ""))
         workbook = load_workbook(self.output)
         self.addCleanup(workbook.close)
         sheet = workbook.active
         self.assertIsNone(sheet["N4"].value)
-        self.assertEqual(sheet["O4"].value, 1551)
-        self.assertEqual(sheet["O5"].value, 1550)
-        self.assertEqual(sheet["O6"].value, 1490)
-        self.assertIsNone(sheet["A7"].value)
-        with self.sidecar.open(newline="") as stream:
-            quarantined, = csv.DictReader(stream)
-        self.assertEqual(quarantined["trace_id"], "MH.P0006.03.BDH")
-        self.assertEqual(quarantined["reason"], "no measured GeoCSV pressure within trace interval")
+        self.assertEqual(sheet["O4"].value, 1501)
+        self.assertEqual(sheet["O5"].value, 1551)
+        self.assertEqual(sheet["O6"].value, 1663)
+        self.assertEqual(sheet["O7"].value, 1800)
+        self.assertEqual(sheet["O8"].value, 1500)
+        self.assertFalse(self.sidecar.exists())
 
     def test_writes_only_quarantine_when_no_trace_has_pressure(self):
         self.write_metadata([(0, 10, 20), (40, 14, 24)])
@@ -170,7 +166,7 @@ class WriterTest(unittest.TestCase):
         self.assertFalse(self.output.exists())
         with self.sidecar.open(newline="") as stream:
             record, = csv.DictReader(stream)
-        self.assertEqual(record["reason"], "no measured GeoCSV pressure within trace interval")
+        self.assertEqual(record["reason"], "no measured GeoCSV pressure available for deployment depth")
 
     def test_quarantines_entire_file_when_one_trace_exceeds_coverage(self):
         self.write_metadata([(0, 10, 20), (40, 14, 24)], [(20, 150_000)])

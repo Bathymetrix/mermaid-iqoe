@@ -4,7 +4,7 @@ from bisect import bisect_left, bisect_right
 import csv
 from importlib.resources import files
 from pathlib import Path
-from statistics import median
+from statistics import fmean
 from tempfile import TemporaryDirectory
 import tomllib
 from typing import NamedTuple
@@ -111,14 +111,14 @@ def _position_at(
 def _deployment_depth(
     start: int, end: int, pressure_times: list[int], pressures_mbar: list[float]
 ) -> float | None:
-    """Estimate metres positive down from pressures within the trace interval."""
-    first = bisect_left(pressure_times, start)
-    stop = bisect_right(pressure_times, end)
+    """Estimate metres positive down from in-trace and bracketing pressures."""
+    first = max(0, bisect_left(pressure_times, start) - 1)
+    stop = bisect_right(pressure_times, end) + 1
     readings = pressures_mbar[first:stop]
     if not readings:
         return None
     # 100 mbar is 1 dbar, approximately 1 m of depth.
-    return median(readings) / 100
+    return fmean(readings) / 100
 
 
 def _prepare_workbook(config: dict[str, str | float], rows: list[_TraceRow]) -> Workbook:
@@ -224,7 +224,7 @@ def write_workbook(
                     start_position, end_position = positions
                     file_rows.append(_TraceRow(trace, start_position, end_position, depth))
                     continue
-                reasons.append("no measured GeoCSV pressure within trace interval")
+                reasons.append("no measured GeoCSV pressure available for deployment depth")
             file_exclusions.append((
                 str(path), trace.id, _utc_text(start), _utc_text(end),
                 _utc_text(times[0]), _utc_text(times[-1]), "; ".join(reasons),

@@ -26,12 +26,13 @@ or linear interpolation between the two bracketing fixes. The sampling
 rate in Hz comes from the MiniSEED trace header. Coordinates and sampling
 rate are displayed to six decimal places as a display convention.
 
-Deployment depth in metres is estimated from the median of measured GeoCSV
-pressure readings within the trace interval, including both endpoints.
+Deployment depth in metres is estimated from the arithmetic mean of all
+measured GeoCSV pressures within the trace interval, including both endpoints,
+plus the nearest reading strictly before and after the interval when available.
 Standalone pressure rows use their measurement time. Waveform rows with
 a measured pressure use the associated corrected waveform start time.
 The writer uses approximately 1 metre per dbar and rounds the result to
-the nearest whole metre. A trace with no in-interval pressure reading is
+the nearest whole metre. A trace with no available pressure readings is
 quarantined.
 
 The writer always leaves **Water Depth** (column N) blank. MERMAID
@@ -63,8 +64,8 @@ The name field appears once above the table. Existing configs using keys
 such as `submitter_name` and `data_contact` are also supported.
 
 If any trace in a MiniSEED file exceeds measured GPS coverage or needs
-conflicting fixes, the writer quarantines the entire file. A missing
-in-trace pressure reading quarantines the affected trace. The sidecar
+conflicting fixes, the writer quarantines the entire file. If pressure is
+unavailable for a trace, the writer quarantines that trace. The sidecar
 `P0045-iqoe.quarantine.csv` records the reason and timing for each
 offending trace, and the writer emits a warning per affected file. If
 every trace is quarantined, the writer produces the sidecar and exits
