@@ -102,11 +102,35 @@ the other MiniSEED files.
   [`xarray.open_dataset`](https://docs.xarray.dev/en/stable/generated/xarray.open_dataset.html)
   and a NetCDF backend. The grid release, lookup location, and sampling
   method are open.
-- **Deployment Depth (O)** is estimated from the GeoCSV pressure readings.
-  The choice of pressure samples for each trace and the pressure-to-depth
-  conversion are open.
+
+### Deployment depth from measured pressure
+
+Use `measured_time` and `measured_pressure` from GeoCSV rows with type
+`pressure`. These are signed gauge-pressure readings in mbar. Use the
+same approximation as the MERMAID GeoCSV SAC depth projection.
+One dbar is 100 mbar and corresponds to approximately one metre of
+depth. Divide the pressure in mbar by 100 to report Deployment Depth
+(O) in metres, positive downward.
+
+Take one median over all measured pressure readings at or between the
+trace's UTC start and end times, plus the last measured reading strictly
+before the start and the first measured reading strictly after the end.
+Include each outside reading when available. A reading at either endpoint
+is included once as an in-trace reading. If there are no in-trace readings
+and both outside readings exist, the median is their arithmetic mean.
+Convert the median pressure to depth in metres.
+
+A check of the local P0023 buffer against the 2026-11-20 GeoCSV snapshot
+found both readings for all 96 traces with at least 24 hours of samples
+and an end time before 2023-08-01 UTC. The two-reading estimates ranged
+from about 1498 to 1540 m. The farthest reading was about 6.1 days from
+the corresponding trace endpoint. The two-reading estimates differed
+from the median pressure-derived depth within the trace by up to about
+51 m.
 
 ## Open decisions
 
-- Confirm output units for both depth columns.
+- Confirm output units for Water Depth.
+- Decide how to report a trace with no available pressure readings and
+  whether to limit the age of outside readings.
 - Decide the sources for frequency range and duty cycle.
