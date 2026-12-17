@@ -94,14 +94,15 @@ class WriterTest(unittest.TestCase):
         self.config.write_text(
             """\
 "Name(s) (First, optional middle, last):" = "Alex Rivera <alex@example.org>"
-"Public or Private*" = "Public"
+"public or private" = " PUBLIC* "
 "Data Contact" = "alex@example.org"
-"Cabled or Autonomous" = "Autonomous"
+"CABLED OR AUTONOMOUS" = "autonomous"
 "Freq. Range (Hz)" = "0.1-10"
 "Duty Cycle (min/hr)" = "60"
 "Hydrophone Type" = "MERMAID"
 "Purpose" = "Passive hydroacoustic recording"
 "Acknowledgement/Paper Citation" = "Please acknowledge the MERMAID project."
+"public data link or DOI (optional)" = "https://example.org/recordings"
 """,
             encoding="utf-8",
         )
@@ -117,6 +118,7 @@ class WriterTest(unittest.TestCase):
             "Name(s) (First, optional middle, last): Alex Rivera <alex@example.org>",
         )
         self.assertEqual(sheet["A4"].value, "Public")
+        self.assertEqual(sheet["C4"].value, "Autonomous")
         self.assertEqual(sheet["D4"].value, 10)
         self.assertEqual(sheet["E4"].value, 179)
         self.assertEqual(sheet["F4"].value, 12)
@@ -130,10 +132,25 @@ class WriterTest(unittest.TestCase):
         self.assertEqual(sheet["K4"].number_format, "0.000000")
         self.assertEqual(sheet["L4"].value, 60)
         self.assertEqual(sheet["O4"].value, 1500)
-        self.assertIsNone(sheet["R4"].value)
+        self.assertEqual(sheet["R4"].value, "https://example.org/recordings")
         self.assertEqual(sheet["G9"].value, -179)
         self.assertTrue(sheet["A10"].value.startswith("*Note"))
         self.assertFalse(self.sidecar.exists())
+
+    def test_rejects_misspelled_submission_categories(self):
+        self.write_metadata([(0, 10, 20), (40, 14, 24)], [(20, 150_000)])
+        path = self.write_mseed("valid.mseed", (10, 20))
+        for original, typo, choices in (
+            ('metadata_visibility = "Public"', '"Public or Private*" = "Publci"', "Public or Private"),
+            ('deployment_mode = "Autonomous"', 'deployment_mode = "Autonmous"', "Cabled or Autonomous"),
+        ):
+            with self.subTest(choices=choices):
+                self.config.write_text(_CONFIG.replace(original, typo), encoding="utf-8")
+                status, stderr = self.run_writer(path)
+                self.assertEqual(status, 1)
+                self.assertIn(f"must be {choices}", stderr)
+                self.assertFalse(self.output.exists())
+                self.assertFalse(self.sidecar.exists())
 
     def test_estimates_depth_from_mean_of_internal_and_nearest_outside_pressures(self):
         self.write_metadata(

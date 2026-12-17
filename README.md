@@ -13,28 +13,30 @@ virtual environment if `.venv` is absent:
 python3 -m venv .venv
 ```
 
-Install the writer and its dependencies into that environment:
-
-```sh
-.venv/bin/python -m pip install .
-```
-
-If the `mermaid-geocsv` repository is checked out next to `mermaid-iqoe`,
-you can install both local checkouts in the same environment with:
+Check out `mermaid-geocsv` next to `mermaid-iqoe` and install both local
+checkouts into the virtual environment:
 
 ```sh
 .venv/bin/python -m pip install ../mermaid-geocsv .
 ```
 
+If your configured package index provides a compatible `mermaid-geocsv`
+release, you can use `.venv/bin/python -m pip install .`.
+
 The explicit `.venv/bin/` paths work without activating the environment.
 
 ## Write a workbook
 
+Select the MiniSEED files before running the writer. For the P0023
+submission, select contiguous traces with at least 24 hours of samples
+and an end time before 2023-08-01 UTC. The local selection contains 96
+traces. Point the glob at that set and supply the path to its GeoCSV.
+
 ```sh
 .venv/bin/mermaid-iqoe write \
-  --mseed waveforms/*.mseed \
-  --geocsv P0023.geocsv \
-  --config P0023.toml \
+  --mseed /path/to/selected-waveforms/*.mseed \
+  --geocsv /path/to/P0023.geocsv \
+  --config docs/P0023.toml \
   --output P0023-iqoe.xlsx
 ```
 
@@ -52,9 +54,9 @@ Deployment depth in metres is estimated from the arithmetic mean of all measured
 GeoCSV pressures within the trace interval, including both endpoints, plus the
 nearest reading strictly before and after the interval when available.
 Standalone pressure rows use their measurement time. Waveform rows with a
-measured pressure use the associated corrected waveform start time.  The writer
-uses assumes 1 metre per dbar and rounds the result to the nearest whole
-metre. A trace with no available pressure readings is quarantined.
+measured pressure use the associated corrected waveform start time. The
+writer uses approximately 1 metre per dbar and rounds the result to the
+nearest whole metre. A trace with no available pressure readings is quarantined.
 
 The writer always leaves **Water Depth** (column N) blank. MERMAID
 currently has no independent measurement of seafloor depth. Submitters
@@ -81,6 +83,10 @@ example values with the float's metadata.
 
 The name field appears once above the table. Existing configs using keys
 such as `submitter_name` and `data_contact` are also supported.
+Visibility must be `Public` or `Private`, and deployment mode must be
+`Cabled` or `Autonomous`. Matching ignores capitalization and asterisks in
+workbook labels and these choices. The writer uses the workbook spelling in
+the output.
 
 If any trace in a MiniSEED file exceeds measured GPS coverage or needs
 conflicting fixes, the writer quarantines the entire file. If pressure is
@@ -90,7 +96,3 @@ offending trace, and the writer emits a warning per affected file. If
 every trace is quarantined, the writer produces the sidecar and exits
 with an error. The writer protects existing workbooks and sidecars from
 overwrite.
-
-Select submission inputs before invoking the writer. The P0023 submission
-uses contiguous traces with at least 24 hours of samples and an end time
-before 2023-08-01 UTC. The local selection contains 96 traces.

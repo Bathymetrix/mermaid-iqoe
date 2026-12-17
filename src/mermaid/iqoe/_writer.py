@@ -14,6 +14,10 @@ from obspy import Trace, UTCDateTime, read
 from openpyxl import Workbook, load_workbook
 
 
+def _config_token(text: str) -> str:
+    return text.replace("*", "").strip().casefold()
+
+
 _TEMPLATE = "iqoe-hydrophone-metadata-submission_format-v6.xlsx"
 _SUBMITTER_KEY = "Name(s) (First, optional middle, last):"
 _SHARED_COLUMNS = {
@@ -27,10 +31,19 @@ _SHARED_COLUMNS = {
     "acknowledgement": ("Q", "Acknowledgement/Paper Citation"),
     "public_data_link": ("R", "***Public data link or DOI (optional)"),
 }
-_CONFIG_ALIASES = {label: key for key, (_, label) in _SHARED_COLUMNS.items()}
-_CONFIG_ALIASES["submitter_name"] = _SUBMITTER_KEY
+_CONFIG_KEYS = {
+    _config_token(_SUBMITTER_KEY): _SUBMITTER_KEY,
+    "submitter_name": _SUBMITTER_KEY,
+}
+for _key, (_, _label) in _SHARED_COLUMNS.items():
+    _CONFIG_KEYS[_key] = _key
+    _CONFIG_KEYS[_config_token(_label)] = _key
 _REQUIRED_CONFIG = {_SUBMITTER_KEY, *_SHARED_COLUMNS} - {
     "frequency_range", "duty_cycle_min_per_hour", "public_data_link",
+}
+_CONFIG_CHOICES = {
+    "metadata_visibility": ("Public", "Private"),
+    "deployment_mode": ("Cabled", "Autonomous"),
 }
 _REPORT_COLUMNS = (
     "mseed_path", "trace_id", "start_time_utc", "end_time_utc",
@@ -51,12 +64,13 @@ def _read_config(path: Path) -> dict[str, str | float]:
             entries = tomllib.load(stream)
         except tomllib.TOMLDecodeError as error:
             raise ValueError(f"{path}: {error}") from error
-    unknown = entries.keys() - _CONFIG_ALIASES.keys() - _SHARED_COLUMNS.keys() - {_SUBMITTER_KEY}
+    tokens = {key: _config_token(key) for key in entries}
+    unknown = sorted(key for key, token in tokens.items() if token not in _CONFIG_KEYS)
     if unknown:
-        raise ValueError(f"{path}: unknown TOML keys: {', '.join(sorted(unknown))}")
+        raise ValueError(f"{path}: unknown TOML keys: {', '.join(unknown)}")
     config: dict[str, str | float] = {}
     for input_key, value in entries.items():
-        key = _CONFIG_ALIASES.get(input_key, input_key)
+        key = _CONFIG_KEYS[tokens[input_key]]
         if key in config:
             raise ValueError(f"{path}: more than one TOML key supplies {key}")
         if key == "duty_cycle_min_per_hour" and value != "":
@@ -70,6 +84,13 @@ def _read_config(path: Path) -> dict[str, str | float]:
                 raise ValueError(f"{path}: {input_key} must be a number from 0 to 60")
         elif not isinstance(value, str):
             raise ValueError(f"{path}: {input_key} must be a string")
+        elif key in _CONFIG_CHOICES and value.strip():
+            choices = _CONFIG_CHOICES[key]
+            normalized = _config_token(value)
+            match = next((choice for choice in choices if _config_token(choice) == normalized), None)
+            if match is None:
+                raise ValueError(f"{path}: {input_key} must be {' or '.join(choices)}")
+            value = match
         config[key] = value
     missing = sorted(key for key in _REQUIRED_CONFIG if not str(config.get(key, "")).strip())
     if missing:
