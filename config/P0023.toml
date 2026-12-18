@@ -7,6 +7,7 @@
 "Freq. Range (Hz)" = "0.1-10"
 "Duty Cycle (min/hr)" = "60"
 "Hydrophone Type" = "High Tech HTI-96-Min Hex"
-"Purpose" = "Mobile Earthquake Recorder in Marine Areas by Independent Divers (MERMAID)"
+"Purpose" = "Mobile Earthquake Recorder in Marine Areas by Independent Divers (MERMAID), station P0023, recovered continuous buffer"
 "Acknowledgement/Paper Citation" = "https://doi.org/10.1093/gji/ggab271, https://doi.org/10.1093/gji/ggab296"
 "***Public data link or DOI (optional)" = "https://doi.org/10.7914/SN/MH"
+
