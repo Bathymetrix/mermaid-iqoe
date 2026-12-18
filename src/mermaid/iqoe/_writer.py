@@ -15,6 +15,7 @@ from openpyxl import Workbook, load_workbook
 
 
 def _config_token(text: str) -> str:
+    """Strip asterisks and surrounding space, then casefold."""
     return text.replace("*", "").strip().casefold()
 
 
@@ -52,6 +53,8 @@ _REPORT_COLUMNS = (
 
 
 class _TraceRow(NamedTuple):
+    """Waveform metadata and estimates for one eligible workbook row."""
+
     trace: Trace
     start_position: tuple[float, float]
     end_position: tuple[float, float]
@@ -59,6 +62,7 @@ class _TraceRow(NamedTuple):
 
 
 def _read_config(path: Path) -> dict[str, str | float]:
+    """Read TOML and return validated, normalized submission fields."""
     with path.open("rb") as stream:
         try:
             entries = tomllib.load(stream)
@@ -99,12 +103,18 @@ def _read_config(path: Path) -> dict[str, str | float]:
 
 
 def _utc_text(nanoseconds: int) -> str:
+    """Format epoch nanoseconds as UTC text to nine decimals."""
     return str(UTCDateTime(ns=nanoseconds, precision=9))
 
 
 def _position_at(
     time: int, times: list[int], fixes: dict[int, set[tuple[float, float]]]
 ) -> tuple[float, float]:
+    """Return GPS-derived latitude and longitude in degrees.
+
+    Raise ValueError for timestamps outside GPS coverage or conflicting
+    anchor positions.
+    """
     index = bisect_left(times, time)
     if index < len(times) and times[index] == time:
         anchors = (time,)
@@ -132,7 +142,11 @@ def _position_at(
 def _deployment_depth(
     start: int, end: int, pressure_times: list[int], pressures_mbar: list[float]
 ) -> float | None:
-    """Estimate metres positive down from in-trace and bracketing pressures."""
+    """Estimate depth from mean in-trace and bracketing pressures.
+
+    Include the nearest reading on each side when available. Return None
+    when no pressure readings exist. Depth is in metres positive down.
+    """
     first = max(0, bisect_left(pressure_times, start) - 1)
     stop = bisect_right(pressure_times, end) + 1
     readings = pressures_mbar[first:stop]
@@ -143,6 +157,7 @@ def _deployment_depth(
 
 
 def _prepare_workbook(config: dict[str, str | float], rows: list[_TraceRow]) -> Workbook:
+    """Populate the IQOE template with shared fields and trace rows."""
     with files(__package__).joinpath(_TEMPLATE).open("rb") as stream:
         workbook = load_workbook(stream)
     sheet = workbook.active
@@ -187,7 +202,11 @@ def write_workbook(
     start_after_ns: int | None = None,
     end_before_ns: int | None = None,
 ) -> tuple[int, list[Path]]:
-    """Write one workbook for a float and report GPS and pressure exclusions."""
+    """Write one float's workbook and any quarantine report.
+
+    Apply the optional minimum duration and exclusive UTC time bounds.
+    Return the workbook row count and the paths with quarantine entries.
+    """
     if output.suffix.lower() != ".xlsx":
         raise ValueError("--output must be an .xlsx path")
     sidecar = output.with_suffix(".quarantine.csv")

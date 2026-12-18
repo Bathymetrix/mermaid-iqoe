@@ -12,6 +12,7 @@ from ._writer import write_workbook
 
 
 def _parse_duration(value: str) -> float:
+    """Parse a finite nonnegative duration in seconds."""
     try:
         duration = float(value)
     except ValueError as error:
@@ -22,6 +23,7 @@ def _parse_duration(value: str) -> float:
 
 
 def _parse_utc_time(value: str) -> int:
+    """Parse an ISO 8601 date or timestamp as UTC epoch nanoseconds."""
     try:
         return UTCDateTime(datetime.fromisoformat(value)).ns
     except (ValueError, OverflowError) as error:
@@ -29,6 +31,7 @@ def _parse_utc_time(value: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the writer CLI and return an exit code."""
     parser = argparse.ArgumentParser(prog="mermaid-iqoe", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     writer = commands.add_parser("write", help="Write an IQOE workbook for one float")

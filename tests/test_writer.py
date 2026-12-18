@@ -1,3 +1,5 @@
+"""Exercise the workbook writer through its CLI using synthetic inputs."""
+
 import csv
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -34,7 +36,10 @@ acknowledgement = "Please acknowledge the MERMAID project."
 
 
 class WriterTest(unittest.TestCase):
+    """Test the CLI using temporary GeoCSV and MiniSEED files."""
+
     def setUp(self):
+        """Create isolated paths and a default configuration."""
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
@@ -46,6 +51,7 @@ class WriterTest(unittest.TestCase):
         self.epoch = UTCDateTime("2020-01-01")
 
     def write_metadata(self, fixes, pressures=(), waveform_pressures=()):
+        """Write synthetic GPS, pressure, and waveform GeoCSV rows."""
         with self.geocsv.open("w", encoding="utf-8", newline="") as stream:
             stream.write(_GEOCSV_HEADER)
             rows = csv.writer(stream, lineterminator="\n")
@@ -67,6 +73,7 @@ class WriterTest(unittest.TestCase):
                 ])
 
     def write_mseed(self, filename, *spans):
+        """Write zero-valued 2 Hz traces for the supplied spans."""
         path = self.root / filename
         traces = Stream()
         for index, (start, end) in enumerate(spans):
@@ -81,6 +88,7 @@ class WriterTest(unittest.TestCase):
         return path
 
     def run_writer(self, *inputs, filters=()):
+        """Invoke the CLI and return its status, stdout, and stderr."""
         stdout = StringIO()
         stderr = StringIO()
         with redirect_stdout(stdout), redirect_stderr(stderr):
@@ -92,6 +100,7 @@ class WriterTest(unittest.TestCase):
         return status, stdout.getvalue(), stderr.getvalue()
 
     def test_writes_trace_endpoints_and_keeps_template_notes(self):
+        """Verify metadata, endpoint values, and template notes."""
         self.epoch += 0.123456
         self.config.write_text(
             """\
@@ -142,6 +151,7 @@ class WriterTest(unittest.TestCase):
         self.assertFalse(self.sidecar.exists())
 
     def test_rejects_misspelled_submission_categories(self):
+        """Verify rejection of invalid submission categories."""
         self.write_metadata([(0, 10, 20), (40, 14, 24)], [(20, 150_000)])
         path = self.write_mseed("valid.mseed", (10, 20))
         for original, typo, choices in (
@@ -157,6 +167,7 @@ class WriterTest(unittest.TestCase):
                 self.assertFalse(self.sidecar.exists())
 
     def test_estimates_depth_from_mean_of_internal_and_nearest_outside_pressures(self):
+        """Verify rounded depths from the selected pressures."""
         self.write_metadata(
             [(0, 10, 20), (90, 14, 24)],
             [(70, 180_000), (30, 130_000), (25, 160_120), (4, 100_000),
@@ -178,6 +189,7 @@ class WriterTest(unittest.TestCase):
         self.assertFalse(self.sidecar.exists())
 
     def test_filters_each_trace_by_duration_and_exclusive_date_bounds(self):
+        """Verify filters retain only the trace meeting all bounds."""
         self.write_metadata([(0, 10, 20), (40, 14, 24)], [(15, 150_000)])
         path = self.write_mseed("mixed.mseed", (0, 29), (1, 9), (10, 29), (10, 30), (11, 41))
 
@@ -194,6 +206,7 @@ class WriterTest(unittest.TestCase):
         self.assertFalse(self.sidecar.exists())
 
     def test_reports_empty_selection_without_creating_outputs(self):
+        """Verify an empty selection creates no output files."""
         self.write_metadata([(0, 10, 20), (40, 14, 24)], [(15, 150_000)])
         path = self.write_mseed("valid.mseed", (10, 20))
 
@@ -205,6 +218,7 @@ class WriterTest(unittest.TestCase):
         self.assertFalse(self.sidecar.exists())
 
     def test_writes_only_quarantine_when_no_trace_has_pressure(self):
+        """Verify missing pressure creates only a quarantine CSV."""
         self.write_metadata([(0, 10, 20), (40, 14, 24)])
         path = self.write_mseed("no-pressure.mseed", (10, 20))
 
@@ -218,6 +232,7 @@ class WriterTest(unittest.TestCase):
         self.assertEqual(record["reason"], "no measured GeoCSV pressure available for deployment depth")
 
     def test_quarantines_entire_file_when_one_trace_exceeds_coverage(self):
+        """Verify one GPS coverage failure excludes the entire file."""
         self.write_metadata([(0, 10, 20), (40, 14, 24)], [(20, 150_000)])
         valid = self.write_mseed("valid.mseed", (10, 20))
         excluded = self.write_mseed("mixed.mseed", (10, 20), (20, 41))
@@ -237,6 +252,7 @@ class WriterTest(unittest.TestCase):
         self.assertEqual(self.run_writer(valid, excluded)[0], 1)
 
     def test_reports_conflicting_anchor_when_all_inputs_are_quarantined(self):
+        """Verify a conflicting GPS anchor is reported."""
         self.write_metadata([(0, 10, 20), (40, 14, 24), (40, 16, 24)])
         path = self.write_mseed("conflict.mseed", (0, 30))
 
