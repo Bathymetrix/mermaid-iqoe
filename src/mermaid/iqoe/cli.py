@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="mermaid-iqoe", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     writer = commands.add_parser("write", help="Write an IQOE workbook for one float")
-    writer.add_argument("--mseed", required=True, nargs="+", type=Path, help="MiniSEED paths")
+    writer.add_argument("--mseed", required=True, nargs="+", type=Path, help="MiniSEED path(s)")
     writer.add_argument("--geocsv", required=True, type=Path, help="MERMAID GeoCSV path")
     writer.add_argument("--config", required=True, type=Path, help="Shared metadata TOML path")
     writer.add_argument("--output", required=True, type=Path, help="Output .xlsx path")
@@ -64,4 +64,5 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print("error: no MiniSEED traces matched the filters", file=sys.stderr)
         return 1
+    print(f"Wrote {row_count} rows to {args.output}")
     return 0

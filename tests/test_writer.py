@@ -1,5 +1,5 @@
 import csv
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -81,14 +81,15 @@ class WriterTest(unittest.TestCase):
         return path
 
     def run_writer(self, *inputs, filters=()):
+        stdout = StringIO()
         stderr = StringIO()
-        with redirect_stderr(stderr):
+        with redirect_stdout(stdout), redirect_stderr(stderr):
             status = main([
                 "write", "--mseed", *map(str, inputs), "--geocsv", str(self.geocsv),
                 "--config", str(self.config), "--output", str(self.output),
                 *filters,
             ])
-        return status, stderr.getvalue()
+        return status, stdout.getvalue(), stderr.getvalue()
 
     def test_writes_trace_endpoints_and_keeps_template_notes(self):
         self.epoch += 0.123456
@@ -110,7 +111,7 @@ class WriterTest(unittest.TestCase):
         self.write_metadata([(40, 14, -179), (0, 10, 179)], [(20, 150_000)])
         path = self.write_mseed("valid.mseed", (0, 20), *((20, 40),) * 5)
 
-        self.assertEqual(self.run_writer(path), (0, ""))
+        self.assertEqual(self.run_writer(path), (0, f"Wrote 6 rows to {self.output}\n", ""))
         workbook = load_workbook(self.output)
         self.addCleanup(workbook.close)
         sheet = workbook.active
@@ -149,7 +150,7 @@ class WriterTest(unittest.TestCase):
         ):
             with self.subTest(choices=choices):
                 self.config.write_text(_CONFIG.replace(original, typo), encoding="utf-8")
-                status, stderr = self.run_writer(path)
+                status, _, stderr = self.run_writer(path)
                 self.assertEqual(status, 1)
                 self.assertIn(f"must be {choices}", stderr)
                 self.assertFalse(self.output.exists())
@@ -164,7 +165,7 @@ class WriterTest(unittest.TestCase):
         )
         path = self.write_mseed("depth.mseed", (20, 25), (20, 24), (45, 55), (75, 80), (31, 39))
 
-        self.assertEqual(self.run_writer(path), (0, ""))
+        self.assertEqual(self.run_writer(path), (0, f"Wrote 5 rows to {self.output}\n", ""))
         workbook = load_workbook(self.output)
         self.addCleanup(workbook.close)
         sheet = workbook.active
@@ -180,11 +181,11 @@ class WriterTest(unittest.TestCase):
         self.write_metadata([(0, 10, 20), (40, 14, 24)], [(15, 150_000)])
         path = self.write_mseed("mixed.mseed", (0, 29), (1, 9), (10, 29), (10, 30), (11, 41))
 
-        status, stderr = self.run_writer(path, filters=[
+        status, stdout, stderr = self.run_writer(path, filters=[
             "--duration", "19.5", "--startdate", "2019-12-31T19:00:00-05:00",
             "--enddate", "2020-01-01T00:00:30Z",
         ])
-        self.assertEqual((status, stderr), (0, ""))
+        self.assertEqual((status, stdout, stderr), (0, f"Wrote 1 rows to {self.output}\n", ""))
         workbook = load_workbook(self.output)
         self.addCleanup(workbook.close)
         self.assertEqual(workbook.active["H4"].value, "2020-01-01T00:00:10.000000Z")
@@ -196,8 +197,9 @@ class WriterTest(unittest.TestCase):
         self.write_metadata([(0, 10, 20), (40, 14, 24)], [(15, 150_000)])
         path = self.write_mseed("valid.mseed", (10, 20))
 
-        status, stderr = self.run_writer(path, filters=["--startdate", "2020-01-02"])
+        status, stdout, stderr = self.run_writer(path, filters=["--startdate", "2020-01-02"])
         self.assertEqual(status, 1)
+        self.assertEqual(stdout, "")
         self.assertIn("no MiniSEED traces matched the filters", stderr)
         self.assertFalse(self.output.exists())
         self.assertFalse(self.sidecar.exists())
@@ -206,8 +208,9 @@ class WriterTest(unittest.TestCase):
         self.write_metadata([(0, 10, 20), (40, 14, 24)])
         path = self.write_mseed("no-pressure.mseed", (10, 20))
 
-        status, stderr = self.run_writer(path)
+        status, stdout, stderr = self.run_writer(path)
         self.assertEqual(status, 1)
+        self.assertEqual(stdout, "")
         self.assertIn("all selected MiniSEED traces were quarantined", stderr)
         self.assertFalse(self.output.exists())
         with self.sidecar.open(newline="") as stream:
@@ -219,8 +222,9 @@ class WriterTest(unittest.TestCase):
         valid = self.write_mseed("valid.mseed", (10, 20))
         excluded = self.write_mseed("mixed.mseed", (10, 20), (20, 41))
 
-        status, stderr = self.run_writer(valid, excluded)
+        status, stdout, stderr = self.run_writer(valid, excluded)
         self.assertEqual(status, 0)
+        self.assertEqual(stdout, f"Wrote 1 rows to {self.output}\n")
         self.assertEqual(stderr.count("warning:"), 1)
         workbook = load_workbook(self.output)
         self.addCleanup(workbook.close)
@@ -236,7 +240,7 @@ class WriterTest(unittest.TestCase):
         self.write_metadata([(0, 10, 20), (40, 14, 24), (40, 16, 24)])
         path = self.write_mseed("conflict.mseed", (0, 30))
 
-        status, stderr = self.run_writer(path)
+        status, _, stderr = self.run_writer(path)
         self.assertEqual(status, 1)
         self.assertEqual(stderr.count("warning:"), 1)
         self.assertFalse(self.output.exists())

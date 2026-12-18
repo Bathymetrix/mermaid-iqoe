@@ -23,18 +23,18 @@ checkouts into the virtual environment:
 If your configured package index provides a compatible `mermaid-geocsv`
 release, you can use `.venv/bin/python -m pip install .`.
 
-The explicit `.venv/bin/` paths work without activating the environment.
-
 ## Write a workbook
 
 For the P0023 submission, keep traces with at least 24 hours of samples
 and an end time before 2023-08-01 UTC. These filters select 96 traces
 from the local P0023 buffer.
 
+With virtual environment active:
+
 ```sh
-.venv/bin/mermaid-iqoe write \
-  --mseed $MERMAID/buffer/P0023/mseed/*.mseed \
-  --geocsv $MERMAID/metadata/geocsv/452.020-P-23.geocsv
+mermaid-iqoe write \
+  --mseed $MERMAID/buffers/P0023/mseed/*.mseed \
+  --geocsv $MERMAID/metadata/geocsv/452.020-P-23.geocsv \
   --config config/P0023.toml \
   --duration 86400 \
   --enddate 2023-08-01 \
@@ -57,6 +57,7 @@ traces outside the requested selection before checking them for quarantine.
 Each invocation builds a fresh workbook with one row per eligible trace
 supplied. To add or change waveforms, rerun the writer with the complete set
 of waveform files for the new workbook and an unused output path.
+After writing the workbook, the CLI prints its row count and path to stdout.
 
 **Start Date** and **End of Deployment** are the trace's first and last
 sample times, stored as ISO 8601 UTC text with six fractional-second digits
