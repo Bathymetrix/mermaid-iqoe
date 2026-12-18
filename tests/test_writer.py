@@ -4,6 +4,7 @@ import csv
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -118,7 +119,8 @@ class WriterTest(unittest.TestCase):
             encoding="utf-8",
         )
         self.write_metadata([(40, 14, -179), (0, 10, 179)], [(20, 150_000)])
-        path = self.write_mseed("valid.mseed", (0, 20), *((20, 40),) * 5)
+        path = self.write_mseed("valid.mseed", (0, 20), (20, 40), (19, 40),
+                                (18, 40), (17, 40), (16, 40))
 
         self.assertEqual(self.run_writer(path), (0, f"Wrote 6 rows to {self.output}\n", ""))
         workbook = load_workbook(self.output)
@@ -216,6 +218,31 @@ class WriterTest(unittest.TestCase):
         self.assertIn("no MiniSEED traces matched the filters", stderr)
         self.assertFalse(self.output.exists())
         self.assertFalse(self.sidecar.exists())
+
+    def test_retains_one_duplicate_row_and_reports_all_matched_inputs(self):
+        """Verify repeated and renamed files are grouped for review."""
+        self.write_metadata([(0, 10, 20), (40, 14, 24)], [(20, 150_000)])
+        original = self.write_mseed("original.mseed", (10, 20))
+        renamed = self.root / "renamed.mseed"
+        copyfile(original, renamed)
+        other = self.write_mseed("other.mseed", (15, 25))
+
+        status, stdout, stderr = self.run_writer(original, renamed, original, other)
+        self.assertEqual(status, 0)
+        self.assertEqual(stdout, f"Wrote 2 rows to {self.output}\n")
+        self.assertEqual(stderr.count("warning:"), 2)
+        workbook = load_workbook(self.output)
+        self.addCleanup(workbook.close)
+        self.assertEqual(workbook.active["H4"].value, "2020-01-01T00:00:10.000000Z")
+        self.assertEqual(workbook.active["H5"].value, "2020-01-01T00:00:15.000000Z")
+        self.assertIsNone(workbook.active["H6"].value)
+        with self.sidecar.open(newline="") as stream:
+            matches = list(csv.DictReader(stream))
+        self.assertEqual([row["mseed_path"] for row in matches], [
+            str(original), str(renamed), str(original),
+        ])
+        self.assertEqual(matches[0]["reason"], "duplicate workbook row (retained)")
+        self.assertTrue(all("excluded" in row["reason"] for row in matches[1:]))
 
     def test_writes_only_quarantine_when_no_trace_has_pressure(self):
         """Verify missing pressure creates only a quarantine CSV."""

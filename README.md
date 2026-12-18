@@ -54,9 +54,10 @@ Dates and timestamps use ISO 8601. A date by itself means midnight UTC,
 and timestamps without a zone are interpreted in UTC. The writer skips
 traces outside the requested selection before checking them for quarantine.
 
-Each invocation builds a fresh workbook with one row per eligible trace
-supplied. To add or change waveforms, rerun the writer with the complete set
-of waveform files for the new workbook and an unused output path.
+Each invocation builds a fresh workbook with one row per unique eligible
+trace interval and sampling rate for the float. To add or change waveforms,
+rerun the writer with the complete set of waveform files and an unused
+output path.
 After writing the workbook, the CLI prints its row count and path to stdout.
 
 **Start Date** and **End of Deployment** are the trace's first and last
@@ -108,7 +109,10 @@ If any trace in a MiniSEED file exceeds measured GPS coverage or needs
 conflicting fixes, the writer quarantines the entire file. If pressure is
 unavailable for a trace, the writer quarantines that trace. The sidecar
 `P0023-iqoe.quarantine.csv` records the reason and timing for each
-offending trace, and the writer emits a warning per affected file. If
-every trace is quarantined, the writer produces the sidecar and exits
+offending trace, and the writer emits a warning per affected file.
+Traces with identical start and end timestamps and sampling rates produce
+one workbook row. Every matched input is listed in the quarantine CSV,
+including the retained representative, with its disposition. If every
+trace is excluded, the writer produces the sidecar and exits
 with an error. The writer protects existing workbooks and sidecars from
 overwrite.

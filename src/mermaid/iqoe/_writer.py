@@ -59,6 +59,7 @@ class _TraceRow(NamedTuple):
     start_position: tuple[float, float]
     end_position: tuple[float, float]
     deployment_depth: float
+    source_path: Path
 
 
 def _read_config(path: Path) -> dict[str, str | float]:
@@ -105,6 +106,17 @@ def _read_config(path: Path) -> dict[str, str | float]:
 def _utc_text(nanoseconds: int) -> str:
     """Format epoch nanoseconds as UTC text to nine decimals."""
     return str(UTCDateTime(ns=nanoseconds, precision=9))
+
+
+def _quarantine_entry(
+    path: Path, trace: Trace, gps_times: list[int], reason: str
+) -> tuple[str, ...]:
+    """Record the trace identity, GPS coverage, and review reason."""
+    return (
+        str(path), trace.id,
+        _utc_text(trace.stats.starttime.ns), _utc_text(trace.stats.endtime.ns),
+        _utc_text(gps_times[0]), _utc_text(gps_times[-1]), reason,
+    )
 
 
 def _position_at(
@@ -169,7 +181,7 @@ def _prepare_workbook(config: dict[str, str | float], rows: list[_TraceRow]) -> 
     # The template has five blank data rows before the submission notes.
     if len(rows) > 5:
         sheet.insert_rows(9, amount=len(rows) - 5)
-    for row, (trace, start, end, deployment_depth) in enumerate(rows, start=4):
+    for row, (trace, start, end, deployment_depth, _) in enumerate(rows, start=4):
         for key, (column, _) in _SHARED_COLUMNS.items():
             value = config.get(key)
             if value not in (None, ""):
@@ -277,18 +289,36 @@ def write_workbook(
                 depth = _deployment_depth(start, end, pressure_times, pressures_mbar)
                 if depth is not None:
                     start_position, end_position = positions
-                    file_rows.append(_TraceRow(trace, start_position, end_position, depth))
+                    file_rows.append(_TraceRow(trace, start_position, end_position, depth, path))
                     continue
                 reasons.append("no measured GeoCSV pressure available for deployment depth")
-            file_exclusions.append((
-                str(path), trace.id, _utc_text(start), _utc_text(end),
-                _utc_text(times[0]), _utc_text(times[-1]), "; ".join(reasons),
-            ))
+            file_exclusions.append(_quarantine_entry(path, trace, times, "; ".join(reasons)))
         if file_exclusions:
             quarantined_files.append(path)
             exclusions.extend(file_exclusions)
         if not file_has_gps_failure:
             rows.extend(file_rows)
+
+    # Traces on the same float with identical timing and rate describe one IQOE row.
+    groups: dict[tuple[int, int, float], list[_TraceRow]] = {}
+    for row in rows:
+        stats = row.trace.stats
+        key = (stats.starttime.ns, stats.endtime.ns, stats.sampling_rate)
+        groups.setdefault(key, []).append(row)
+
+    rows = []
+    for group in groups.values():
+        representative = group[0]
+        rows.append(representative)
+        if len(group) == 1:
+            continue
+        for index, row in enumerate(group):
+            if index == 0:
+                reason = "duplicate workbook row (retained)"
+            else:
+                reason = f"duplicate workbook row (excluded, same row as {representative.source_path})"
+            quarantined_files.append(row.source_path)
+            exclusions.append(_quarantine_entry(row.source_path, row.trace, times, reason))
 
     with TemporaryDirectory(dir=output.parent) as temporary_directory:
         staged_outputs = []
