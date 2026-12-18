@@ -1,6 +1,5 @@
 import csv
 from contextlib import redirect_stderr
-from datetime import datetime
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -81,16 +80,18 @@ class WriterTest(unittest.TestCase):
         traces.write(str(path), format="MSEED")
         return path
 
-    def run_writer(self, *inputs):
+    def run_writer(self, *inputs, filters=()):
         stderr = StringIO()
         with redirect_stderr(stderr):
             status = main([
                 "write", "--mseed", *map(str, inputs), "--geocsv", str(self.geocsv),
                 "--config", str(self.config), "--output", str(self.output),
+                *filters,
             ])
         return status, stderr.getvalue()
 
     def test_writes_trace_endpoints_and_keeps_template_notes(self):
+        self.epoch += 0.123456
         self.config.write_text(
             """\
 "Name(s) (First, optional middle, last):" = "Alex Rivera <alex@example.org>"
@@ -125,8 +126,10 @@ class WriterTest(unittest.TestCase):
         self.assertEqual(sheet["G4"].value, -180)
         for column in "DEFG":
             self.assertEqual(sheet[f"{column}4"].number_format, "0.000000")
-        self.assertEqual(sheet["H4"].value, datetime(2020, 1, 1))
-        self.assertEqual(sheet["I4"].value, datetime(2020, 1, 1, 0, 0, 20))
+        self.assertEqual(sheet["H4"].value, "2020-01-01T00:00:00.123456Z")
+        self.assertEqual(sheet["I4"].value, "2020-01-01T00:00:20.123456Z")
+        for column in "HI":
+            self.assertGreaterEqual(sheet.column_dimensions[column].width, len(sheet[f"{column}4"].value))
         self.assertEqual(sheet["J4"].value, "0.1-10")
         self.assertEqual(sheet["K4"].value, 2)
         self.assertEqual(sheet["K4"].number_format, "0.000000")
@@ -173,13 +176,39 @@ class WriterTest(unittest.TestCase):
         self.assertEqual(sheet["O8"].value, 1500)
         self.assertFalse(self.sidecar.exists())
 
+    def test_filters_each_trace_by_duration_and_exclusive_date_bounds(self):
+        self.write_metadata([(0, 10, 20), (40, 14, 24)], [(15, 150_000)])
+        path = self.write_mseed("mixed.mseed", (0, 29), (1, 9), (10, 29), (10, 30), (11, 41))
+
+        status, stderr = self.run_writer(path, filters=[
+            "--duration", "19.5", "--startdate", "2019-12-31T19:00:00-05:00",
+            "--enddate", "2020-01-01T00:00:30Z",
+        ])
+        self.assertEqual((status, stderr), (0, ""))
+        workbook = load_workbook(self.output)
+        self.addCleanup(workbook.close)
+        self.assertEqual(workbook.active["H4"].value, "2020-01-01T00:00:10.000000Z")
+        self.assertEqual(workbook.active["I4"].value, "2020-01-01T00:00:29.000000Z")
+        self.assertIsNone(workbook.active["H5"].value)
+        self.assertFalse(self.sidecar.exists())
+
+    def test_reports_empty_selection_without_creating_outputs(self):
+        self.write_metadata([(0, 10, 20), (40, 14, 24)], [(15, 150_000)])
+        path = self.write_mseed("valid.mseed", (10, 20))
+
+        status, stderr = self.run_writer(path, filters=["--startdate", "2020-01-02"])
+        self.assertEqual(status, 1)
+        self.assertIn("no MiniSEED traces matched the filters", stderr)
+        self.assertFalse(self.output.exists())
+        self.assertFalse(self.sidecar.exists())
+
     def test_writes_only_quarantine_when_no_trace_has_pressure(self):
         self.write_metadata([(0, 10, 20), (40, 14, 24)])
         path = self.write_mseed("no-pressure.mseed", (10, 20))
 
         status, stderr = self.run_writer(path)
         self.assertEqual(status, 1)
-        self.assertIn("all MiniSEED traces were quarantined", stderr)
+        self.assertIn("all selected MiniSEED traces were quarantined", stderr)
         self.assertFalse(self.output.exists())
         with self.sidecar.open(newline="") as stream:
             record, = csv.DictReader(stream)

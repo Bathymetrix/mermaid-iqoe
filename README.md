@@ -27,25 +27,40 @@ The explicit `.venv/bin/` paths work without activating the environment.
 
 ## Write a workbook
 
-Select the MiniSEED files before running the writer. For the P0023
-submission, select contiguous traces with at least 24 hours of samples
-and an end time before 2023-08-01 UTC. The local selection contains 96
-traces. Point the glob at that set and supply the path to its GeoCSV.
+For the P0023 submission, keep traces with at least 24 hours of samples
+and an end time before 2023-08-01 UTC. These filters select 96 traces
+from the local P0023 buffer.
 
 ```sh
 .venv/bin/mermaid-iqoe write \
-  --mseed /path/to/selected-waveforms/*.mseed \
-  --geocsv /path/to/P0023.geocsv \
-  --config docs/P0023.toml \
+  --mseed $MERMAID/buffer/P0023/mseed/*.mseed \
+  --geocsv $MERMAID/metadata/geocsv/452.020-P-23.geocsv
+  --config config/P0023.toml \
+  --duration 86400 \
+  --enddate 2023-08-01 \
   --output P0023-iqoe.xlsx
 ```
+
+The filters are optional and apply to individual traces:
+
+- `--duration SECONDS` keeps traces with at least this many seconds of
+  samples, calculated as sample count divided by sample rate.
+- `--startdate DATE` requires the first sample to be strictly after the
+  specified time. Omit it to include the earliest supplied traces.
+- `--enddate DATE` requires the last sample to be strictly before the
+  specified time. Omit it to include the latest supplied traces.
+
+Dates and timestamps use ISO 8601. A date by itself means midnight UTC,
+and timestamps without a zone are interpreted in UTC. The writer skips
+traces outside the requested selection before checking them for quarantine.
 
 Each invocation builds a fresh workbook with one row per eligible trace
 supplied. To add or change waveforms, rerun the writer with the complete set
 of waveform files for the new workbook and an unused output path.
 
-**Start Date** and **End of Deployment** are the trace's first
-and last sample times in UTC. Each endpoint uses the measured GeoCSV GPS fix at
+**Start Date** and **End of Deployment** are the trace's first and last
+sample times, stored as ISO 8601 UTC text with six fractional-second digits
+(`2019-03-08T12:48:39.825000Z`). Each endpoint uses the measured GeoCSV GPS fix at
 that time when available, or linear interpolation between the two bracketing
 fixes. The sampling rate in Hz comes from the MiniSEED trace header. Coordinates
 and sampling rate are displayed to six decimal places as a display convention.

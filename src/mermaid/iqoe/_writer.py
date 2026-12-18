@@ -147,6 +147,9 @@ def _prepare_workbook(config: dict[str, str | float], rows: list[_TraceRow]) -> 
         workbook = load_workbook(stream)
     sheet = workbook.active
     sheet["A1"] = f"{sheet['A1'].value}{config[_SUBMITTER_KEY]}"
+    # Allow the full UTC timestamp to fit alongside populated cells.
+    for column in "HI":
+        sheet.column_dimensions[column].width = 32
 
     # The template has five blank data rows before the submission notes.
     if len(rows) > 5:
@@ -164,9 +167,7 @@ def _prepare_workbook(config: dict[str, str | float], rows: list[_TraceRow]) -> 
             cell.value = coordinate
             cell.number_format = "0.000000"
         for column, timestamp in (("H", trace.stats.starttime), ("I", trace.stats.endtime)):
-            cell = sheet[f"{column}{row}"]
-            cell.value = timestamp.datetime
-            cell.number_format = "d-mmm-yy"
+            sheet[f"{column}{row}"] = f"{timestamp.datetime.isoformat(timespec='microseconds')}Z"
         sampling_rate = sheet[f"K{row}"]
         sampling_rate.value = trace.stats.sampling_rate
         sampling_rate.number_format = "0.000000"
@@ -177,7 +178,14 @@ def _prepare_workbook(config: dict[str, str | float], rows: list[_TraceRow]) -> 
 
 
 def write_workbook(
-    mseed_paths: list[Path], geocsv_path: Path, config_path: Path, output: Path
+    mseed_paths: list[Path],
+    geocsv_path: Path,
+    config_path: Path,
+    output: Path,
+    *,
+    min_duration: float | None = None,
+    start_after_ns: int | None = None,
+    end_before_ns: int | None = None,
 ) -> tuple[int, list[Path]]:
     """Write one workbook for a float and report GPS and pressure exclusions."""
     if output.suffix.lower() != ".xlsx":
@@ -228,9 +236,16 @@ def write_workbook(
         file_exclusions = []
         file_has_gps_failure = False
         for trace in traces:
-            if (trace.stats.network, trace.stats.station) != (network, station):
+            stats = trace.stats
+            start, end = stats.starttime.ns, stats.endtime.ns
+            if (
+                (start_after_ns is not None and start <= start_after_ns)
+                or (end_before_ns is not None and end >= end_before_ns)
+                or (min_duration is not None and stats.npts / stats.sampling_rate < min_duration)
+            ):
+                continue
+            if (stats.network, stats.station) != (network, station):
                 raise ValueError(f"{path}: trace {trace.id} does not match {network}.{station}")
-            start, end = trace.stats.starttime.ns, trace.stats.endtime.ns
             positions = []
             reasons = []
             for label, time in (("start", start), ("end", end)):
